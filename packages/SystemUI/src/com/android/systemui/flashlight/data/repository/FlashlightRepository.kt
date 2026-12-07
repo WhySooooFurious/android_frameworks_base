@@ -52,7 +52,9 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -332,7 +334,8 @@ constructor(
                     is FlashlightInfo.Supported.Initial ->
                         flowOf(FlashlightModel.Unavailable.Temporarily.Loading)
 
-                    is FlashlightInfo.Supported.ErrorLoading -> reconnectFlow
+                    is FlashlightInfo.Supported.ErrorLoading ->
+                        merge(reconnectFlow, periodicRetryFlow)
 
                     is FlashlightInfo.Supported.LoadedSuccessfully -> _state
                 }
@@ -453,8 +456,23 @@ constructor(
     private val currentUserId: Int
         get() = userRepo.selectedUser.value.userInfo.id
 
+    /** Re-attempt loading the flashlight info while it cannot be loaded. A slow camera HAL
+     * may enumerate its devices well after SystemUI starts, and no torch state change
+     * happens until the camera app is used; without this retry the tile stays disabled
+     * after a reboot. */
+    private val periodicRetryFlow: Flow<FlashlightModel> = flow {
+        while (flashlightInfo.value is FlashlightInfo.Supported.ErrorLoading) {
+            delay(BOOT_RETRY_INTERVAL)
+            canAttemptReconnect.set(true)
+            if (!connectToCameraLoadFlashlightInfo()) {
+                emit(FlashlightModel.Unavailable.Temporarily.NotFound)
+            }
+        }
+    }
+
     private companion object {
         private const val BASE_TORCH_LEVEL = 1
+        private val BOOT_RETRY_INTERVAL = 10.seconds
         private val RECONNECT_COOLDOWN = 30.seconds
         private val RECONNECT_TIMEOUT = 2.seconds
     }

@@ -274,8 +274,10 @@ public final class AttestationUtils {
 
     private static void setVbmetaDigestProp(String digest) {
         try {
-            SystemProperties.set("ro.boot.vbmeta.digest", digest);
-            Log.i(TAG, "Set ro.boot.vbmeta.digest property to TEE boot hash");
+            // neverallow (init.te): only init may set bootloader_prop, so this set
+            // is always denied on user builds; the missing-prop fallback is exactly
+            // what runs today anyway. Skip it to avoid the denial.
+            Log.i(TAG, "vbmeta digest ready=" + (digest != null) + ", skip set (init-only prop)");
         } catch (Exception e) {
             Log.e(TAG, "Failed to set vbmeta.digest property", e);
         }
